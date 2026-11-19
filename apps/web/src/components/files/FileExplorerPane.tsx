@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { type CSSProperties, type ReactNode, useState } from "react";
 
 import { RightPanelResizeHandle } from "~/components/preview/RightPanelResizeHandle";
@@ -20,7 +21,7 @@ export function FileExplorerPane({
   defaultWidth = 256,
   defaultWidthFraction,
   minWidth = MIN_WIDTH,
-  resizeLabel = "Resize file explorer",
+  resizeLabel,
   side = "right",
 }: {
   resizable: boolean;
@@ -33,6 +34,7 @@ export function FileExplorerPane({
   /** Which side of the row the tree sits on; its resize handle is on the inner edge. */
   side?: "left" | "right";
 }) {
+  const gt = useGT();
   const [maxWidth, setMaxWidth] = useState(MAX_WIDTH);
   const [responsiveDefaultWidth, setResponsiveDefaultWidth] = useState(defaultWidth);
   const { width, setWidth, handlers } = useResizableWidth({
@@ -64,7 +66,7 @@ export function FileExplorerPane({
         measure();
         return observeResize(row, measure);
       }}
-      aria-label="File explorer"
+      aria-label={gt("File explorer")}
       className={cn(
         "relative flex min-h-0 min-w-0 shrink-0 bg-background",
         side === "left" && "order-first",
@@ -86,7 +88,7 @@ export function FileExplorerPane({
       {resizable ? (
         <RightPanelResizeHandle
           handlers={handlers}
-          label={resizeLabel}
+          label={resizeLabel ?? gt("Resize file explorer")}
           {...(side === "left" ? { className: "-right-1 left-auto" } : {})}
           tabIndex={0}
           aria-valuenow={width}
