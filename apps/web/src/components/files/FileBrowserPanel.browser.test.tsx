@@ -42,7 +42,25 @@ const pathSearch = {
 };
 
 vi.mock("./useDirectoryEntries", () => ({ useDirectoryEntries: () => directory }));
-vi.mock("~/state/queries", () => ({ useProjectPathSearch: () => pathSearch }));
+const contentMatch = {
+  path: "src/app.ts",
+  lineNumber: 12,
+  lineContent: "const needle = 1;",
+  matchRanges: [{ start: 6, end: 12 }],
+};
+vi.mock("~/state/queries", () => ({
+  useProjectPathSearch: () => pathSearch,
+  useProjectContentSearch: (target: { cwd: string | null; query: string }) => ({
+    canReadFiles: true,
+    isCheckingAccess: false,
+    matches: target.cwd !== null && target.query.trim() ? [contentMatch] : [],
+    error: null,
+    isPending: false,
+    hasQuery: target.query.trim().length > 0,
+    truncated: false,
+    invalidRegex: false,
+  }),
+}));
 vi.mock("~/fileContextMenu", () => ({
   useFileContextMenu: () => ({ buildItems: () => [], activate: () => Promise.resolve() }),
 }));
@@ -129,6 +147,28 @@ describe("FileBrowserPanel", () => {
     await expect.element(action).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect((row.getRootNode() as ShadowRoot).activeElement).toBe(row));
+  });
+
+  it("searches file contents and opens a match at its line", async () => {
+    const onOpenFile = vi.fn();
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={onOpenFile}
+        workspaceMutationId={null}
+      />,
+    );
+    await page.getByRole("button", { name: "Search in file contents" }).click();
+    await userEvent.fill(
+      page.getByRole("searchbox", { name: "Search repo file contents" }),
+      "needle",
+    );
+    await page.getByRole("button", { name: /const needle/ }).click();
+    expect(onOpenFile).toHaveBeenCalledWith("src/app.ts", 12);
   });
 
   it("dragging a file row carries a composer mention without opening it, and dragend releases it", async () => {

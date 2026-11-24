@@ -14,12 +14,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { useAtomMount } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, TextSearchIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
 import { toastManager } from "~/components/ui/toast";
+import { Toggle } from "~/components/ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -47,7 +48,8 @@ import {
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
-import { useProjectPathSearch } from "~/state/queries";
+import { useProjectContentSearch, useProjectPathSearch } from "~/state/queries";
+import { FileContentSearchResults } from "./FileContentSearchResults";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 import { useEnvironmentQuery } from "~/state/query";
@@ -61,7 +63,7 @@ interface FileBrowserPanelProps {
   projectName: string;
   selectedPath: string | null;
   selectedPathRevealId: number;
-  onOpenFile: (relativePath: string) => void;
+  onOpenFile: (relativePath: string, line?: number) => void;
   /** Host-folder entries use absolute paths. Avoid full traversal: disable expand-all and search only
    * loaded folders. */
   hostFolder?: boolean;
@@ -104,10 +106,10 @@ function FileSearchField({
   name: string;
   onClose: () => void;
   onValueChange: (value: string) => void;
+  placeholder: string;
   ref: Ref<HTMLInputElement>;
   value: string;
 }) {
-  const gt = useGT();
   return (
     <InputGroup variant="ghost" className="h-7 min-w-0 flex-1">
       {/* Native search inputs clear on Escape even during IME composition. */}
@@ -119,7 +121,7 @@ function FileSearchField({
         size="sm"
         value={props.value}
         aria-label={props.ariaLabel}
-        placeholder={gt("Search files")}
+        placeholder={props.placeholder}
         data-workspace-focus-default
         spellCheck={false}
         onChange={(event) => props.onValueChange(event.target.value)}
@@ -199,15 +201,33 @@ export default function FileBrowserPanel({
     loadingDirectories,
   } = useDirectoryEntries(environmentId, cwd);
   const [query, setQuery] = useState("");
+  const [searchContents, setSearchContents] = useState(false);
   const [expandAll, setExpandAll] = useState(false);
   const pathSearch = useProjectPathSearch(
-    { environmentId, cwd: hostFolder ? null : cwd, query: query.slice(0, 256) },
+    { environmentId, cwd: hostFolder || searchContents ? null : cwd, query: query.slice(0, 256) },
     200,
     undefined,
     messages,
   );
+  const contentSearch = useProjectContentSearch(
+    {
+      environmentId,
+      cwd: searchContents && !hostFolder ? cwd : null,
+      query,
+      caseSensitive: false,
+      wholeWord: false,
+      useRegex: false,
+    },
+    messages,
+  );
+  const showContentResults = searchContents && query.trim().length > 0;
   const { entries, entryKinds, treePaths, directoryPaths, expandableDirectoryPaths } =
-    buildTreeEntries(directoryEntries, pathSearch.entries, pathSearch.isPending, query);
+    buildTreeEntries(
+      directoryEntries,
+      pathSearch.entries,
+      pathSearch.isPending,
+      searchContents ? "" : query,
+    );
   const vcsStatus = useEnvironmentQuery(vcsEnvironment.status({ environmentId, input: { cwd } }));
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, { reportFailure: false });
   const refreshGitDecorations = () =>
@@ -379,6 +399,13 @@ export default function FileBrowserPanel({
     setQuery("");
     search.close();
   };
+  const toggleContentSearch = (pressed: boolean) => {
+    setSearchContents(pressed);
+    // The name filter and the content results share one query; only names filter the tree.
+    if (pressed) search.close();
+    else if (query.trim()) search.setValue(query);
+    searchInputRef.current?.focus();
+  };
   const searchInputRef = useRef<HTMLInputElement>(null);
   const focusSearch = () => {
     searchInputRef.current?.focus();
@@ -459,6 +486,7 @@ export default function FileBrowserPanel({
   };
   const handleSearchValueChange = (value: string) => {
     setQuery(value);
+    if (searchContents) return;
     if (value.trim().length === 0) {
       search.close();
       return;
@@ -617,11 +645,33 @@ export default function FileBrowserPanel({
         <FileSearchField
           ref={searchInputRef}
           name="project-files-search"
-          ariaLabel={gt("Search {projectName} files", { projectName })}
-          value={search.value}
+          ariaLabel={
+            searchContents
+              ? gt("Search {projectName} file contents", { projectName })
+              : gt("Search {projectName} files", { projectName })
+          }
+          placeholder={searchContents ? gt("Search in file contents") : gt("Search files")}
+          value={searchContents ? query : search.value}
           onValueChange={handleSearchValueChange}
           onClose={closeSearch}
         />
+        {hostFolder ? null : (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Toggle
+                  size="xs"
+                  aria-label={gt("Search in file contents")}
+                  pressed={searchContents}
+                  onPressedChange={toggleContentSearch}
+                />
+              }
+            >
+              <TextSearchIcon className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipPopup>{gt("Search in file contents")}</TooltipPopup>
+          </Tooltip>
+        )}
         {directoryPaths.length > 0 && !hostFolder ? (
           <Tooltip>
             <TooltipTrigger
@@ -653,7 +703,17 @@ export default function FileBrowserPanel({
           </Tooltip>
         ) : null}
       </div>
-      {error || pathSearch.error ? (
+      {showContentResults ? (
+        <FileContentSearchResults
+          matches={contentSearch.matches}
+          isPending={contentSearch.isPending}
+          error={contentSearch.error}
+          invalidRegex={contentSearch.invalidRegex}
+          truncated={contentSearch.truncated}
+          onOpenMatch={(match) => onOpenFile(match.path, match.lineNumber)}
+        />
+      ) : null}
+      {showContentResults ? null : error || pathSearch.error ? (
         <button
           type="button"
           onClick={handleRefresh}
@@ -679,7 +739,7 @@ export default function FileBrowserPanel({
           <T>Loading files…</T>
         </div>
       )}
-      {hasNoSearchMatches ? (
+      {showContentResults ? null : hasNoSearchMatches ? (
         ready && !isPending && !pathSearch.isPending && !error && !pathSearch.error ? (
           <div role="status" className="px-3 py-4 text-xs text-muted-foreground">
             <T>No matching files.</T>

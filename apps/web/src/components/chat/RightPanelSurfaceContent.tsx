@@ -71,7 +71,7 @@ interface RightPanelFileProps {
   readonly onCloseFiles: (surfaces: ReadonlyArray<RightPanelSurface>) => void;
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
-  readonly onOpenFile: (relativePath: string) => void;
+  readonly onOpenFile: (relativePath: string, line?: number) => void;
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 
@@ -347,8 +347,8 @@ export function RightPanelSurfaceContent(props: {
             onOpenFile={
               root === undefined
                 ? files.onOpenFile
-                : (relativePath) =>
-                    useRightPanelStore.getState().openFile(threadRef, relativePath, undefined, root)
+                : (relativePath, line) =>
+                    useRightPanelStore.getState().openFile(threadRef, relativePath, line, root)
             }
             onNavigateFolder={(relativePath, folderTrail, keepSource) =>
               useRightPanelStore
