@@ -71,7 +71,7 @@ export function ProjectRepositoriesSettings({
   );
 }
 
-function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember }) {
+export function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember }) {
   const environmentId = member.environmentId;
   const { environments } = useEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);

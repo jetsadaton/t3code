@@ -29,6 +29,7 @@ import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadPackageScriptsControl, type RunPackageScript } from "./ThreadPackageScriptsControl";
+import { ThreadWorkspaceFoldersControl } from "./ThreadWorkspaceFoldersControl";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -259,6 +260,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                         projectId={props.projectId}
                         rootCwd={props.gitCwd}
                         onRun={props.onRunProjectScript}
+                      />
+                    ) : null}
+
+                    {props.isServerThread ? (
+                      <ThreadWorkspaceFoldersControl
+                        environmentId={props.environmentId}
+                        projectId={props.projectId}
                       />
                     ) : null}
                   </div>
