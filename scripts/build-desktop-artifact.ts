@@ -2917,6 +2917,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      // A stable self-signed identity keeps TCC grants (Local Network) across local rebuilds.
+      ...(!signed && process.env.T3_MAC_LOCAL_IDENTITY
+        ? { identity: process.env.T3_MAC_LOCAL_IDENTITY, hardenedRuntime: false }
+        : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
