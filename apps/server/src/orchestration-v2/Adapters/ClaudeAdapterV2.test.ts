@@ -414,7 +414,6 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       nativeThreadId: "native-add-dir",
       resume: false,
       cwd: "/workspace",
-      workspaceDirectories: ["/other-repo"],
       workspace: {
         folders: [{ name: "api", path: "/repos/api", isGitRepository: true }],
         extraRoots: ["/repos/api"],
@@ -428,7 +427,6 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     });
     assert.deepEqual(options.additionalDirectories, [
       "/workspace",
-      "/other-repo",
       "/repos/api",
       "/attachments",
       "../apps",

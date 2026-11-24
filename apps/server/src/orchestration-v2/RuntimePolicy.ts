@@ -152,18 +152,31 @@ export const layerFromProjectStore: Layer.Layer<
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        const resolveError = (cause: unknown) =>
-          new RuntimePolicyResolveError({
-            projectId: input.thread.projectId,
-            providerInstanceId: input.modelSelection.instanceId,
-            cause,
-          });
-        const project = Option.getOrNull(
-          yield* projects.get(input.thread.projectId).pipe(Effect.mapError(resolveError)),
-        );
-        const cwd = input.thread.worktreePath ?? project?.workspaceRoot;
-        if (cwd === undefined) return yield* resolveError("Project not found.");
-        const additionalDirectories = project?.additionalDirectories ?? [];
+        const cwd =
+          input.thread.worktreePath ??
+          (yield* projects.get(input.thread.projectId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new RuntimePolicyResolveError({
+                  projectId: input.thread.projectId,
+                  providerInstanceId: input.modelSelection.instanceId,
+                  cause,
+                }),
+            ),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(
+                    new RuntimePolicyResolveError({
+                      projectId: input.thread.projectId,
+                      providerInstanceId: input.modelSelection.instanceId,
+                      cause: "Project not found.",
+                    }),
+                  ),
+                onSome: (project) => Effect.succeed(project.workspaceRoot),
+              }),
+            ),
+          ));
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -181,7 +194,6 @@ export const layerFromProjectStore: Layer.Layer<
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
-          ...(additionalDirectories.length === 0 ? {} : { additionalDirectories }),
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
         });

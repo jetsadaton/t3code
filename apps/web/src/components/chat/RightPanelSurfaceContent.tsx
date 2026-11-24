@@ -63,8 +63,8 @@ interface RightPanelFileProps {
   readonly projectId?: ProjectId | undefined;
   readonly projectName: string | null;
   readonly workspaceRoot: string | undefined;
-  /** The project's extra workspace folders. */
-  readonly additionalDirectories: ReadonlyArray<string>;
+  /** The project's tracked folders, offered as extra roots in the Files and Git graph panels. */
+  readonly trackedFolderPaths: ReadonlyArray<string>;
   /** Open workspace files, shown as a tab row inside the Files tab. */
   readonly openFiles: ReadonlyArray<WorkspaceFileSurface>;
   readonly onActivateFile: (surface: RightPanelSurface) => void;
@@ -143,7 +143,7 @@ export function RightPanelSurfaceContent(props: {
         <Suspense fallback={null}>
           <GitGraphPanel
             environmentId={props.environmentId}
-            roots={[props.files.workspaceRoot, ...props.files.additionalDirectories]}
+            roots={[props.files.workspaceRoot, ...props.files.trackedFolderPaths]}
             workspaceMutationId={props.workspaceMutationId}
             threadRef={threadRef}
           />
@@ -301,9 +301,9 @@ export function RightPanelSurfaceContent(props: {
       const cwd = root ?? files.workspaceRoot ?? "";
       return (
         <Suspense fallback={null}>
-          {surface.kind === "files" && files.additionalDirectories.length > 0 ? (
+          {surface.kind === "files" && files.trackedFolderPaths.length > 0 ? (
             <WorkspaceRootPicker
-              roots={[files.workspaceRoot ?? "", ...files.additionalDirectories]}
+              roots={[files.workspaceRoot ?? "", ...files.trackedFolderPaths]}
               value={cwd}
               onChange={(next) =>
                 useRightPanelStore

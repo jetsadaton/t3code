@@ -421,7 +421,6 @@ import {
 } from "./ChatView.logic";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
-const EMPTY_DIRECTORIES: ReadonlyArray<string> = [];
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
@@ -3524,7 +3523,7 @@ export default function ChatView(props: ChatViewProps) {
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
         workspaceRoot: activeWorkspaceRoot,
-        additionalDirectories: activeProject?.additionalDirectories ?? EMPTY_DIRECTORIES,
+        trackedFolderPaths: (activeProject?.trackedFolders ?? []).map((folder) => folder.path),
         openFiles: openWorkspaceFiles,
         onActivateFile: activateRightPanelSurfaceStable,
         onCloseFiles: closeOpenFiles,

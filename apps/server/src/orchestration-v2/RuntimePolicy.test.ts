@@ -123,7 +123,6 @@ const layerWithPolicy = (
             defaultThreadEnvMode: null,
             hasCustomTitle: false,
             autoPull: false,
-            additionalDirectories: [],
             faviconPath: null,
             projectIcon: null,
             scripts: [],

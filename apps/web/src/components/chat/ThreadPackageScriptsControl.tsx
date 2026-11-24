@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ProjectScript } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { ChevronDownIcon, PlayIcon } from "lucide-react";
 import { useRef } from "react";
 
@@ -54,7 +55,7 @@ export function ThreadPackageScriptsControl(props: {
   onRun: RunPackageScript;
 }) {
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
-  const folders = [props.rootCwd, ...(project?.additionalDirectories ?? [])];
+  const folders = [props.rootCwd, ...(project?.trackedFolders ?? []).map((folder) => folder.path)];
   return folders.map((cwd) => (
     <FolderPackageScripts
       key={cwd}
@@ -73,6 +74,7 @@ function FolderPackageScripts(props: {
   onRun: RunPackageScript;
 }) {
   const anchorRef = useRef<HTMLDivElement | null>(null);
+  const gt = useGT();
   const query = useProjectFileQuery(props.environmentId, props.cwd, "package.json");
   const contents = query.data && !query.data.truncated ? query.data.contents : null;
   const parsed = contents === null ? null : parsePackageScripts(contents);
@@ -94,7 +96,9 @@ function FolderPackageScripts(props: {
   return (
     <div
       role="group"
-      aria-label={`package.json scripts${folder ? ` in ${folder}` : ""}`}
+      aria-label={
+        folder ? gt("package.json scripts in {folder}", { folder }) : gt("package.json scripts")
+      }
       className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}
       ref={anchorRef}
     >
@@ -117,7 +121,7 @@ function FolderPackageScripts(props: {
               size="sm"
               variant="ghost"
               part="secondary"
-              aria-label="Choose package.json script"
+              aria-label={gt("Choose package.json script")}
             />
           }
         >
