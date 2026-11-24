@@ -8,7 +8,19 @@ export const PIERRE_TREE_UNSAFE_CSS = `
     --trees-border-color-override: color-mix(in srgb, currentColor 14%, transparent);
     --trees-font-family-override: var(--font-sans);
     --trees-font-size-override: 0.75rem;
+    /* VS Code's default gitDecoration colors (Light+/Dark+). */
+    --trees-git-added-color-override: light-dark(#587c0c, #81b88b);
+    --trees-git-modified-color-override: light-dark(#895503, #e2c08d);
+    --trees-git-deleted-color-override: light-dark(#ad0707, #c74e39);
+    --trees-git-renamed-color-override: light-dark(#007100, #73c991);
+    --trees-git-untracked-color-override: light-dark(#007100, #73c991);
+    --trees-git-ignored-color-override: light-dark(#8e8e90, #8c8c8c);
   }
+  /* Folders show a dot in their strongest child's color instead of a letter, like VS Code. */
+  [data-item-type='folder'][data-item-git-status]:not([data-item-git-status='ignored'])
+    > [data-item-section='git'] > span { font-size: 0; }
+  [data-item-type='folder'][data-item-git-status]:not([data-item-git-status='ignored'])
+    > [data-item-section='git'] > span::after { content: '•'; font-size: var(--trees-font-size); }
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }
   [data-truncate-marker] { display: none; }
   button[data-type='item'], button[data-type='item']::before { border-radius: var(--radius-md); }

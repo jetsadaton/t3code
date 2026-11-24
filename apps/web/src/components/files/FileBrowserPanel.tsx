@@ -12,6 +12,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
+import { useAtomMount } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -49,6 +50,10 @@ import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useProjectPathSearch } from "~/state/queries";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
+import { useEnvironmentQuery } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { vcsEnvironment, vcsStatusRevalidation } from "~/state/vcs";
+import { buildFileTreeGitStatus } from "./fileTreeGitStatus";
 
 interface FileBrowserPanelProps {
   environmentId: EnvironmentId;
@@ -203,6 +208,13 @@ export default function FileBrowserPanel({
   );
   const { entries, entryKinds, treePaths, directoryPaths, expandableDirectoryPaths } =
     buildTreeEntries(directoryEntries, pathSearch.entries, pathSearch.isPending, query);
+  const vcsStatus = useEnvironmentQuery(vcsEnvironment.status({ environmentId, input: { cwd } }));
+  const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, { reportFailure: false });
+  const refreshGitDecorations = () =>
+    void refreshVcsStatus({ environmentId, input: { cwd, localOnly: true } });
+  useAtomMount(vcsStatusRevalidation({ environmentId, cwd }));
+  const changedFiles = vcsStatus.data?.workingTree.files;
+  const checkoutRoot = vcsStatus.data?.workingTree.rootPath;
   const entryKindsRef = useRef(entryKinds);
   const previousTreePathsRef = useRef<readonly string[] | null>(null);
   const syncingSelectionRef = useRef(false);
@@ -421,17 +433,18 @@ export default function FileBrowserPanel({
     loadExpanded();
     return model.subscribe(loadExpanded);
   }, [directoryPaths, expansionRoot, load, model, pendingExpandedPaths]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes ignored-file status into the imperative Pierre tree model
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes git and ignored-file status into the imperative Pierre tree model
   useEffect(() => {
     model.setGitStatus(
-      entries
-        .filter((entry) => entry.ignored)
-        .map((entry) => ({
-          path: treePath(entry),
-          status: "ignored",
-        })),
+      buildFileTreeGitStatus({
+        cwd,
+        rootPath: checkoutRoot,
+        files: changedFiles ?? [],
+        ignoredPaths: entries.filter((entry) => entry.ignored).map(treePath),
+        treePaths,
+      }),
     );
-  }, [entries, model]);
+  }, [changedFiles, checkoutRoot, cwd, entries, model, treePaths]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the selected file's ancestor directories and aborts on cleanup
   useEffect(() => {
     if (!selectedPath) return;
@@ -454,6 +467,7 @@ export default function FileBrowserPanel({
   };
   const handleRefresh = () => {
     refresh();
+    refreshGitDecorations();
     if (query.trim()) pathSearch.refresh();
     onRefreshSelectedFile?.();
   };
@@ -461,6 +475,7 @@ export default function FileBrowserPanel({
     mutationId: workspaceMutationId,
     refresh: () => {
       refresh();
+      refreshGitDecorations();
       if (query.trim()) pathSearch.refresh();
     },
     resourceKey: `files:${environmentId}:${cwd}`,
