@@ -53,6 +53,7 @@ import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnviron
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
+import { McpServersDialog } from "./chat/McpServersDialog";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
@@ -1517,6 +1518,11 @@ export default function ChatView(props: ChatViewProps) {
           activeThread?.latestRun?.runId ?? "",
           activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? "",
         ].join(":");
+  const [mcpServersOpen, setMcpServersOpen] = useState(false);
+  // Only Claude reports its MCP servers, and only from a session that has run.
+  const openMcpServers = useStableCallback(() => setMcpServersOpen(true));
+  const closeMcpServers = useStableCallback(() => setMcpServersOpen(false));
+  const mcpServersOffered = isServerThread && activeProviderStatus?.driver === "claudeAgent";
   const {
     banner: usageLimitsBanner,
     offered: usageLimitsOffered,
@@ -2207,9 +2213,11 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   // Closing the last open file falls back to the tree instead of losing the Files tab.
-  const closeOpenFile = (surface: RightPanelSurface) => {
-    closeRightPanelSurface(surface);
-    if (activeThreadRef && openWorkspaceFiles.length === 1) {
+  const closeOpenFiles = (surfaces: ReadonlyArray<RightPanelSurface>) => {
+    const surface = surfaces[0];
+    if (!surface) return;
+    for (const closing of surfaces) closeRightPanelSurface(closing);
+    if (activeThreadRef && openWorkspaceFiles.length <= surfaces.length) {
       useRightPanelStore
         .getState()
         .openFile(
@@ -3199,6 +3207,7 @@ export default function ChatView(props: ChatViewProps) {
     usageLimitsKey,
     usageLimitsOffered,
     openUsageLimits,
+    openMcpServers: mcpServersOffered ? openMcpServers : undefined,
     clearUsageLimitsFor,
     needsLoadBalancing,
     loadBalancing,
@@ -3518,7 +3527,7 @@ export default function ChatView(props: ChatViewProps) {
         additionalDirectories: activeProject?.additionalDirectories ?? EMPTY_DIRECTORIES,
         openFiles: openWorkspaceFiles,
         onActivateFile: activateRightPanelSurfaceStable,
-        onCloseFile: closeOpenFile,
+        onCloseFiles: closeOpenFiles,
         availableEditors,
         pendingSurfaceIds: pendingFileSurfaceIds,
         onOpenFile: openFileSurfaceStable,
@@ -3947,6 +3956,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
                                 }
+                                onMcpCommand={mcpServersOffered ? openMcpServers : undefined}
                                 onUsageLimitsCommand={
                                   usageLimitsOffered &&
                                   usageLimitsKey !== null &&
@@ -4306,6 +4316,7 @@ export default function ChatView(props: ChatViewProps) {
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={isServerThread && diffAvailable}
+          gitGraphAvailable={activeProject !== null && isGitRepo}
           filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
@@ -4325,6 +4336,13 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath={activeThread?.worktreePath ?? null}
         onConfirm={onConfirmRevertStable}
       />
+      {mcpServersOpen && activeThread ? (
+        <McpServersDialog
+          environmentId={activeThread.environmentId}
+          threadId={activeThread.id}
+          onClose={closeMcpServers}
+        />
+      ) : null}
       {embedded ? null : <LinkPullRequestDialogHost />}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost threadKey={routeThreadKey} />

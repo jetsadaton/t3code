@@ -1,8 +1,8 @@
 import type { EnvironmentId, ReviewCommitGraphCommit, ScopedThreadRef } from "@t3tools/contracts";
-import { TagIcon } from "lucide-react";
+import { ArrowDownToLineIcon, ArrowUpFromLineIcon, CloudDownloadIcon, TagIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
 import { Fragment, useState } from "react";
 
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { WorkspaceRootPicker } from "~/components/files/WorkspaceRootPicker";
 import { useDiffPanelStore } from "~/diffPanelStore";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -23,6 +23,7 @@ import {
   UNCOMMITTED_SHA,
 } from "./gitGraphLayout";
 import { CommitDetails } from "./CommitDetails";
+import { useGitGraphActions } from "./useGitGraphActions";
 
 const ROW_HEIGHT = 24;
 const LANE_WIDTH = 14;
@@ -89,11 +90,20 @@ function GraphCell(props: { row: GraphRow; width: number; hollow: boolean }) {
   );
 }
 
-function RefBadgeView(props: { badge: RefBadge; color: string }) {
+function RefBadgeView(props: {
+  badge: RefBadge;
+  color: string;
+  onContextMenu: (position: { x: number; y: number }) => void;
+}) {
   const { badge } = props;
   const label = badge.kind === "head" ? "HEAD" : badge.name;
   return (
     <span
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onContextMenu({ x: event.clientX, y: event.clientY });
+      }}
       className={cn(
         "inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-2xs leading-4",
         badge.kind === "branch" && badge.isHead && "font-semibold",
@@ -150,14 +160,8 @@ export function GitGraphPanel(props: {
   );
   const data = query.data;
   const openDiffTab = (sha: string | null) => {
-    if (sha === null) {
-      useDiffPanelStore.getState().selectGitScope(props.threadRef, "unstaged");
-      useDiffPanelStore.setState({
-        keepSelectionOnOpenThreadKey: scopedThreadKey(props.threadRef),
-      });
-    }
-    // keepOnOpen: opening a closed Diff tab otherwise resets to the branch view.
-    else useDiffPanelStore.getState().selectCommit(props.threadRef, sha, true);
+    if (sha === null) useDiffPanelStore.getState().selectGitScope(props.threadRef, "unstaged");
+    else useDiffPanelStore.getState().selectCommit(props.threadRef, sha);
     useRightPanelStore.getState().open(props.threadRef, "diff");
   };
 
@@ -176,6 +180,19 @@ export function GitGraphPanel(props: {
     return { commits: list, layout: layoutCommitGraph(list) };
   })();
   const graphWidth = Math.max(1, layout.columns) * LANE_WIDTH;
+  const currentBranch =
+    commits
+      .find((commit) => commit.sha === data?.headSha)
+      ?.refs.find((ref) => ref.startsWith("HEAD -> refs/heads/"))
+      ?.slice("HEAD -> refs/heads/".length) ?? null;
+  const actions = useGitGraphActions({
+    environmentId: props.environmentId,
+    cwd,
+    currentBranch,
+    onChanged: query.refresh,
+  });
+  const operation = data?.operation ?? null;
+  const gt = useGT();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs">
@@ -188,16 +205,87 @@ export function GitGraphPanel(props: {
             checked={includeRemotes}
             onCheckedChange={(checked) => setIncludeRemotes(checked === true)}
           />
-          Show remote branches
+          <T>Show remote branches</T>
         </label>
         <div className="flex-1" />
-        {data?.truncated ? (
-          <span className="text-muted-foreground">Showing latest {data.commits.length}</span>
+        {actions.busy ? (
+          <span className="truncate text-muted-foreground">{actions.busy}…</span>
+        ) : data?.truncated ? (
+          <span className="text-muted-foreground">
+            <T>
+              Showing latest <Var>{data.commits.length}</Var>
+            </T>
+          </span>
         ) : null}
-        <Button size="icon-xs" variant="ghost" aria-label="Refresh" onClick={query.refresh}>
+        {actions.canWrite ? (
+          <>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt("Fetch", { $context: "git command" })}
+              title={gt("Fetch all remotes")}
+              disabled={actions.busy !== null}
+              onClick={() => void actions.fetch()}
+            >
+              <CloudDownloadIcon />
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt("Pull", { $context: "git command" })}
+              title={gt("Pull current branch")}
+              disabled={actions.busy !== null || currentBranch === null}
+              onClick={() => void actions.pull()}
+            >
+              <ArrowDownToLineIcon />
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt("Push", { $context: "git command" })}
+              title={gt("Push current branch")}
+              disabled={actions.busy !== null || currentBranch === null}
+              onClick={() => void actions.push()}
+            >
+              <ArrowUpFromLineIcon />
+            </Button>
+          </>
+        ) : null}
+        <Button size="icon-xs" variant="ghost" aria-label={gt("Refresh")} onClick={query.refresh}>
           <RefreshIcon size="sm" refreshing={query.isPending} />
         </Button>
       </div>
+      {operation !== null ? (
+        <div className="flex items-center gap-2 border-b bg-warning-surface px-3 py-1.5">
+          <span className="min-w-0 flex-1">
+            <T>
+              <Var>{operation[0]!.toUpperCase() + operation.slice(1)}</Var> stopped. Resolve
+              conflicts and stage them, then continue.
+            </T>
+          </span>
+          {actions.canWrite ? (
+            <>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={actions.busy !== null}
+                onClick={() => void actions.continueOperation()}
+              >
+                <T>Continue</T>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={actions.busy !== null}
+                onClick={() => void actions.abortOperation()}
+              >
+                <T>Abort</T>
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {actions.dialog}
       {query.error ? (
         <div className="p-3 text-destructive">{query.error}</div>
       ) : (
@@ -215,6 +303,14 @@ export function GitGraphPanel(props: {
                   type="button"
                   aria-expanded={expanded}
                   onClick={() => setExpandedSha(expanded ? null : commit.sha)}
+                  onContextMenu={(event) => {
+                    if (uncommitted) return;
+                    event.preventDefault();
+                    void actions.openCommitMenu(commit, isHead, {
+                      x: event.clientX,
+                      y: event.clientY,
+                    });
+                  }}
                   className={cn(
                     "flex w-full cursor-pointer items-center gap-2 pr-3 text-left hover:bg-accent/50 [content-visibility:auto] [contain-intrinsic-size:auto_24px]",
                     expanded && "bg-accent/60",
@@ -234,6 +330,7 @@ export function GitGraphPanel(props: {
                           key={`${badge.kind}:${"name" in badge ? badge.name : ""}`}
                           badge={badge}
                           color={color}
+                          onContextMenu={(position) => void actions.openBadgeMenu(badge, position)}
                         />
                       ))}
                     </div>

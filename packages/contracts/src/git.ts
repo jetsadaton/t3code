@@ -237,6 +237,9 @@ const VcsStatusLocalShape = {
         path: GitFilePath,
         insertions: NonNegativeInt,
         deletions: NonNegativeInt,
+        status: Schema.optional(
+          Schema.Literals(["added", "deleted", "modified", "renamed", "untracked"]),
+        ),
       }),
     ),
     insertions: NonNegativeInt,
@@ -325,6 +328,50 @@ export const VcsSwitchRefResult = Schema.Struct({
   refName: Schema.NullOr(GitRefName),
 });
 export type VcsSwitchRefResult = typeof VcsSwitchRefResult.Type;
+
+// A leading "-" would let a name be parsed as a git option.
+const GitRefArg = TrimmedNonEmptyStringSchema.check(
+  Schema.isMaxLength(256),
+  Schema.isPattern(/^[^-\s][^\s]*$/),
+);
+const GitShaArg = Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,64}$/i));
+
+export const VcsGraphResetMode = Schema.Literals(["soft", "mixed", "hard"]);
+export type VcsGraphResetMode = typeof VcsGraphResetMode.Type;
+
+export const VcsGraphOperation = Schema.Literals(["merge", "rebase", "cherry-pick", "revert"]);
+export type VcsGraphOperation = typeof VcsGraphOperation.Type;
+
+export const VcsGraphAction = Schema.Union([
+  Schema.TaggedStruct("checkoutCommit", { sha: GitShaArg }),
+  Schema.TaggedStruct("createBranch", {
+    name: GitRefArg,
+    sha: GitShaArg,
+    checkout: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("renameBranch", { name: GitRefArg, newName: GitRefArg }),
+  Schema.TaggedStruct("deleteBranch", { name: GitRefArg, force: Schema.Boolean }),
+  Schema.TaggedStruct("pushBranch", { name: GitRefArg, force: Schema.Boolean }),
+  Schema.TaggedStruct("deleteRemoteBranch", { remote: GitRefArg, name: GitRefArg }),
+  Schema.TaggedStruct("createTag", { name: GitRefArg, sha: GitShaArg }),
+  Schema.TaggedStruct("deleteTag", { name: GitRefArg }),
+  Schema.TaggedStruct("pushTag", { name: GitRefArg }),
+  Schema.TaggedStruct("merge", { ref: GitRefArg }),
+  Schema.TaggedStruct("rebase", { ref: GitRefArg }),
+  Schema.TaggedStruct("cherryPick", { sha: GitShaArg }),
+  Schema.TaggedStruct("revert", { sha: GitShaArg }),
+  Schema.TaggedStruct("reset", { sha: GitShaArg, mode: VcsGraphResetMode }),
+  Schema.TaggedStruct("fetch", {}),
+  Schema.TaggedStruct("continueOperation", {}),
+  Schema.TaggedStruct("abortOperation", {}),
+]);
+export type VcsGraphAction = typeof VcsGraphAction.Type;
+
+export const VcsRunGraphActionInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  action: VcsGraphAction,
+});
+export type VcsRunGraphActionInput = typeof VcsRunGraphActionInput.Type;
 
 export const GitRunStackedActionResult = Schema.Struct({
   action: GitStackedAction,

@@ -5,6 +5,7 @@ import {
   ThreadId,
   TurnItemId,
   type McpAppRequestError,
+  type McpServerRequestError,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
@@ -68,6 +69,7 @@ const storedContext = new Map<string, string>();
 function makeLayer(input: {
   readonly item: OrchestrationV2TurnItem | null;
   readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
+  readonly mcpServers?: ProviderAdapter.ProviderAdapterV2SessionRuntime["mcpServers"];
   readonly live?: boolean;
 }) {
   return McpAppRequests.layer.pipe(
@@ -113,13 +115,10 @@ function makeLayer(input: {
             Effect.succeed(
               input.live === false
                 ? Option.none()
-                : Option.some(
-                    (input.mcpApps === undefined
-                      ? {}
-                      : {
-                          mcpApps: input.mcpApps,
-                        }) as ProviderAdapter.ProviderAdapterV2SessionRuntime,
-                  ),
+                : Option.some({
+                    ...(input.mcpApps === undefined ? {} : { mcpApps: input.mcpApps }),
+                    ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+                  } as ProviderAdapter.ProviderAdapterV2SessionRuntime),
             ),
         }),
       ),
@@ -127,7 +126,7 @@ function makeLayer(input: {
   );
 }
 
-const reason = <A, R>(effect: Effect.Effect<A, McpAppRequestError, R>) =>
+const reason = <A, R>(effect: Effect.Effect<A, McpAppRequestError | McpServerRequestError, R>) =>
   effect.pipe(
     Effect.flip,
     Effect.map((error) => error.reason),
@@ -284,5 +283,42 @@ describe("McpAppRequests", () => {
       });
       assert.isTrue(storedContext.has(`${deepForkId(70)}/${itemId}`));
     }).pipe(Effect.provide(makeLayer({ item: appItem({ t3McpApp: app }), live: false }))),
+  );
+
+  it.effect("lists and reconnects the live session's MCP servers, never starting one", () => {
+    const controls: Array<{ server: string; enabled?: boolean | undefined }> = [];
+    const mcpServers = {
+      list: () =>
+        Effect.succeed([{ name: "vault", status: "failed" as const, error: "boom", toolCount: 0 }]),
+      control: (_thread: OrchestrationV2ProviderThread, input: (typeof controls)[number]) =>
+        Effect.sync(() => {
+          controls.push(input);
+        }),
+    };
+    return Effect.gen(function* () {
+      const requests = yield* McpAppRequests.McpAppRequests;
+      assert.deepEqual((yield* requests.listServers({ threadId })).servers, [
+        { name: "vault", status: "failed", error: "boom", toolCount: 0 },
+      ]);
+      yield* requests.controlServer({ threadId, server: "vault" });
+      yield* requests.controlServer({ threadId, server: "vault", enabled: false });
+      assert.deepEqual(controls, [{ server: "vault" }, { server: "vault", enabled: false }]);
+    }).pipe(Effect.provide(makeLayer({ item: null, mcpServers })));
+  });
+
+  it.effect("reports stopped and unsupported sessions for MCP server requests", () =>
+    Effect.gen(function* () {
+      const stopped = yield* McpAppRequests.McpAppRequests.pipe(
+        Effect.provide(makeLayer({ item: null, live: false })),
+      );
+      assert.equal(yield* reason(stopped.listServers({ threadId })), "session-stopped");
+      const unsupported = yield* McpAppRequests.McpAppRequests.pipe(
+        Effect.provide(makeLayer({ item: null })),
+      );
+      assert.equal(
+        yield* reason(unsupported.controlServer({ threadId, server: "vault" })),
+        "provider-unsupported",
+      );
+    }),
   );
 });

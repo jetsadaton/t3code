@@ -74,6 +74,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.workspaceAddTaskFolderRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsCreateRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsSwitchRef]: AuthSourceControlWriteScope,
+  [WS_METHODS.vcsRunGraphAction]: AuthSourceControlWriteScope,
+  [WS_METHODS.mcpServersControl]: AuthOrchestrationOperateScope,
   [WS_METHODS.vcsInit]: AuthSourceControlWriteScope,
 
   // Starts an agent session on this environment that can read its logs and database.

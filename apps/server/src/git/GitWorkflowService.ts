@@ -8,6 +8,7 @@ import {
   GitCommandError,
   type VcsSwitchRefInput,
   type VcsSwitchRefResult,
+  type VcsRunGraphActionInput,
   type VcsCreateRefInput,
   type VcsCreateRefResult,
   type VcsCreateWorktreeInput,
@@ -145,6 +146,9 @@ export class GitWorkflowService extends Context.Service<
     readonly switchRef: (
       input: VcsSwitchRefInput,
     ) => Effect.Effect<VcsSwitchRefResult, GitCommandError>;
+    readonly runGraphAction: (
+      input: VcsRunGraphActionInput,
+    ) => Effect.Effect<void, GitCommandError>;
     readonly renameBranch: (input: {
       readonly exactName?: boolean;
       readonly cwd: string;
@@ -546,6 +550,13 @@ export const make = Effect.gen(function* () {
       return ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
         Effect.flatMap((handle) =>
           withCheckoutLease(handle.repository.rootPath, Effect.scoped(git.switchRef(input))),
+        ),
+      );
+    }),
+    runGraphAction: Effect.fn("GitWorkflowService.runGraphAction")(function (input) {
+      return ensureGitCommand("GitWorkflowService.runGraphAction", input.cwd).pipe(
+        Effect.flatMap((handle) =>
+          withCheckoutLease(handle.repository.rootPath, git.runGraphAction(input)),
         ),
       );
     }),

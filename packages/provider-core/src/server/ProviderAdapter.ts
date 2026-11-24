@@ -1,4 +1,8 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type {
+  McpServerControlInput,
+  McpServerStatusEntry,
+  OrchestrationV2HistoricalMessage,
+} from "@t3tools/contracts";
 import {
   type AgentFeedbackMode,
   ChatAttachment,
@@ -873,6 +877,16 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly mcpApps?: ProviderAdapterV2McpApps;
   /** Absent when the agent has no way to sign an MCP server in. */
   readonly mcpSignIn?: ProviderAdapterV2McpSignIn;
+  /** Absent means the provider cannot report or reconnect its MCP servers. */
+  readonly mcpServers?: {
+    readonly list: (
+      providerThread: OrchestrationV2ProviderThread,
+    ) => Effect.Effect<ReadonlyArray<McpServerStatusEntry>, ProviderAdapterV2Error>;
+    readonly control: (
+      providerThread: OrchestrationV2ProviderThread,
+      input: Omit<McpServerControlInput, "threadId">,
+    ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  };
   readonly rollbackThread: (
     input: ProviderAdapterV2RollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;

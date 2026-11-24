@@ -249,6 +249,8 @@ interface ComposerSendInput {
   readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
   readonly openUsageLimits: UsageLimitsPanel["open"];
+  /** Opens the MCP servers dialog for `/mcp`; absent when the session cannot report them. */
+  readonly openMcpServers: (() => void) | undefined;
   readonly clearUsageLimitsFor: UsageLimitsPanel["clearFor"];
   readonly needsLoadBalancing: boolean;
   readonly loadBalancing: DraftEnvironmentRouting["loadBalancing"];
@@ -347,6 +349,7 @@ export function useComposerSend(input: ComposerSendInput) {
     usageLimitsKey,
     usageLimitsOffered,
     openUsageLimits,
+    openMcpServers,
     clearUsageLimitsFor,
     needsLoadBalancing,
     loadBalancing,
@@ -446,6 +449,19 @@ export function useComposerSend(input: ComposerSendInput) {
           composerRef.current?.resetCursorState();
         }
       }
+      return;
+    }
+
+    if (
+      openMcpServers &&
+      !directAnnotation &&
+      !draftHasNonPromptContent(composerDraftTarget) &&
+      promptRef.current.trim().toLowerCase() === "/mcp"
+    ) {
+      openMcpServers();
+      promptRef.current = "";
+      setComposerDraftPrompt(composerDraftTarget, "");
+      composerRef.current?.resetCursorState();
       return;
     }
 

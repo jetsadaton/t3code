@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
+import { vcsEnvironment } from "~/state/vcs";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/state/session";
 
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
@@ -150,11 +151,20 @@ const fileSaveSessions = createFileSaveSessions({
       },
     );
   },
-  persist: ({ environmentId, cwd, relativePath }, contents) =>
-    runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+  persist: async ({ environmentId, cwd, relativePath }, contents) => {
+    const result = await runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
       environmentId,
       input: { cwd, relativePath, contents },
-    }),
+    });
+    // The file tree's git decorations read this status; the server has no file watcher.
+    void runAtomCommand(
+      appAtomRegistry,
+      vcsEnvironment.refreshStatus,
+      { environmentId, input: { cwd, localOnly: true } },
+      { reportFailure: false },
+    );
+    return result;
+  },
   confirm: ({ environmentId, cwd, relativePath }, contents) =>
     confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
   readUnsaved: ({ environmentId, cwd, relativePath }) =>

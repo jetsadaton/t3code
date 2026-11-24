@@ -7,6 +7,10 @@ import {
   type McpAppToolInfo,
   type McpAppToolInfoInput,
   type McpAppUpdateModelContextInput,
+  type McpServerControlInput,
+  McpServerRequestError,
+  type McpServersListInput,
+  type McpServersListResult,
   type OrchestrationV2AppThread,
   type ThreadId,
   type TurnItemId,
@@ -42,6 +46,12 @@ export class McpAppRequests extends Context.Service<
     readonly updateModelContext: (
       input: McpAppUpdateModelContextInput,
     ) => Effect.Effect<void, McpAppRequestError>;
+    readonly listServers: (
+      input: McpServersListInput,
+    ) => Effect.Effect<McpServersListResult, McpServerRequestError>;
+    readonly controlServer: (
+      input: McpServerControlInput,
+    ) => Effect.Effect<void, McpServerRequestError>;
   }
 >()("t3/mcpApps/McpAppRequests") {}
 
@@ -219,7 +229,81 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => fail(input.threadId, "request-failed", cause)));
   });
 
-  return McpAppRequests.of({ callTool, toolInfo, readResource, updateModelContext });
+  const serverFail = (
+    threadId: ThreadId,
+    reason: McpServerRequestError["reason"],
+    cause?: unknown,
+  ) =>
+    new McpServerRequestError({
+      threadId,
+      reason,
+      ...(Predicate.hasProperty(cause, "detail") && typeof cause.detail === "string"
+        ? { detail: cause.detail }
+        : {}),
+      ...(cause === undefined ? {} : { cause }),
+    });
+  const serverAdapterFailure =
+    (threadId: ThreadId) => (cause: ProviderAdapter.ProviderAdapterV2Error) =>
+      serverFail(
+        threadId,
+        cause._tag === "ProviderAdapterSessionStoppedError" ? "session-stopped" : "request-failed",
+        cause,
+      );
+
+  /** The thread's live session; never starts one. */
+  const resolveServers = Effect.fn("McpAppRequests.resolveServers")(function* (threadId: ThreadId) {
+    const projection = yield* threadManagement
+      .getThreadRecords(threadId, ["providerThreads"])
+      .pipe(Effect.mapError((cause) => serverFail(threadId, "request-failed", cause)));
+    const providerThread =
+      projection.providerThreads.find(
+        (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+      ) ?? projection.providerThreads.at(-1);
+    if (providerThread?.providerSessionId == null) {
+      return yield* serverFail(threadId, "session-stopped");
+    }
+    const runtime = Option.getOrUndefined(
+      yield* providerSessions
+        .get(providerThread.providerSessionId)
+        .pipe(Effect.mapError((cause) => serverFail(threadId, "request-failed", cause))),
+    );
+    if (runtime === undefined) return yield* serverFail(threadId, "session-stopped");
+    if (runtime.mcpServers === undefined) {
+      return yield* serverFail(threadId, "provider-unsupported");
+    }
+    return { providerThread, mcpServers: runtime.mcpServers };
+  });
+
+  const listServers = Effect.fn("McpAppRequests.listServers")(function* (
+    input: McpServersListInput,
+  ) {
+    const { providerThread, mcpServers } = yield* resolveServers(input.threadId);
+    const servers = yield* mcpServers
+      .list(providerThread)
+      .pipe(Effect.mapError(serverAdapterFailure(input.threadId)));
+    return { servers };
+  });
+
+  const controlServer = Effect.fn("McpAppRequests.controlServer")(function* (
+    input: McpServerControlInput,
+  ) {
+    const { providerThread, mcpServers } = yield* resolveServers(input.threadId);
+    yield* mcpServers
+      .control(providerThread, {
+        server: input.server,
+        ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+      })
+      .pipe(Effect.mapError(serverAdapterFailure(input.threadId)));
+  });
+
+  return McpAppRequests.of({
+    callTool,
+    toolInfo,
+    readResource,
+    updateModelContext,
+    listServers,
+    controlServer,
+  });
 });
 
 export const layer = Layer.effect(McpAppRequests, make);

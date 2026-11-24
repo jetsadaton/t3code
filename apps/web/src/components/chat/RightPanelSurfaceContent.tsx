@@ -68,7 +68,7 @@ interface RightPanelFileProps {
   /** Open workspace files, shown as a tab row inside the Files tab. */
   readonly openFiles: ReadonlyArray<WorkspaceFileSurface>;
   readonly onActivateFile: (surface: RightPanelSurface) => void;
-  readonly onCloseFile: (surface: RightPanelSurface) => void;
+  readonly onCloseFiles: (surfaces: ReadonlyArray<RightPanelSurface>) => void;
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
   readonly onOpenFile: (relativePath: string) => void;
@@ -325,7 +325,7 @@ export function RightPanelSurfaceContent(props: {
               activeSurfaceId={surface.id}
               pendingSurfaceIds={files.pendingSurfaceIds}
               onActivate={files.onActivateFile}
-              onClose={files.onCloseFile}
+              onClose={files.onCloseFiles}
             />
           )}
           <FilePreviewPanel

@@ -39,6 +39,7 @@ import {
   type VcsRef,
 } from "@t3tools/contracts";
 import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
+import { GRAPH_OPERATION_MARKERS, graphActionArgs } from "./graphAction.ts";
 import { COMMIT_GRAPH_LOG_FORMAT, parseCommitGraphLog } from "./commitGraphLog.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compactTraceAttributes } from "@t3tools/shared/observability";
@@ -303,6 +304,17 @@ function parsePorcelainPath(record: string): string | null {
   if (fieldsBeforePath === undefined) return null;
   const filePath = record.split(" ").slice(fieldsBeforePath).join(" ");
   return filePath.length > 0 ? filePath : null;
+}
+
+type WorkingTreeFileStatus = "added" | "deleted" | "modified" | "renamed" | "untracked";
+
+function parsePorcelainStatus(record: string): WorkingTreeFileStatus {
+  if (record.startsWith("? ")) return "untracked";
+  if (record.startsWith("2 ")) return "renamed";
+  const xy = record.slice(2, 4);
+  if (xy.includes("D")) return "deleted";
+  if (xy[0] === "A") return "added";
+  return "modified";
 }
 
 function filterBranchesForListQuery(
@@ -2981,6 +2993,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let aheadOfDefaultCount = 0;
     let hasWorkingTreeChanges = false;
     const changedFilesWithoutNumstat = new Set<string>();
+    const fileStatuses = new Map<string, WorkingTreeFileStatus>();
     const untrackedRoots: string[] = [];
 
     const statusRecords = statusStdout.split("\0");
@@ -3019,13 +3032,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const pathValue = parsePorcelainPath(line);
         if (pathValue) {
           changedFilesWithoutNumstat.add(pathValue);
+          fileStatuses.set(pathValue, parsePorcelainStatus(line));
           if (line.startsWith("? ")) untrackedRoots.push(pathValue);
         }
         // A rename record is followed by its original path as a separate record. Listing it
         // keeps the deletion selectable when committing only some files.
         if (line.startsWith("2 ")) {
           const originalPath = statusRecords[++index];
-          if (originalPath) changedFilesWithoutNumstat.add(originalPath);
+          if (originalPath) {
+            changedFilesWithoutNumstat.add(originalPath);
+            fileStatuses.set(originalPath, "deleted");
+          }
         }
       }
     }
@@ -3096,12 +3113,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
       insertions += stat.insertions;
       deletions += stat.deletions;
-      return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
+      const status = fileStatuses.get(filePath);
+      return {
+        path: filePath,
+        insertions: stat.insertions,
+        deletions: stat.deletions,
+        ...(status ? { status } : {}),
+      };
     });
 
     for (const filePath of changedFilesWithoutNumstat) {
       if (fileStatMap.has(filePath)) continue;
-      files.push({ path: filePath, insertions: 0, deletions: 0 });
+      const status = fileStatuses.get(filePath);
+      files.push({ path: filePath, insertions: 0, deletions: 0, ...(status ? { status } : {}) });
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
 
@@ -4808,6 +4832,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       headSha,
       uncommittedCount,
       truncated: result.stdoutTruncated || commits.length > COMMIT_GRAPH_LIMIT,
+      operation: yield* readGraphOperation(cwd),
     };
   });
 
@@ -4847,6 +4872,79 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     if (entry.key !== trackedReviewPreviewKey(input)) return undefined;
     if ((yield* Clock.currentTimeMillis) > entry.expiresAt) return undefined;
     return entry;
+  });
+
+  const readGraphOperation = Effect.fn("readGraphOperation")(function* (cwd: string) {
+    const result = yield* executeGit(
+      "GitVcsDriver.readGraphOperation",
+      cwd,
+      ["rev-parse", ...GRAPH_OPERATION_MARKERS.flatMap(([marker]) => ["--git-path", marker])],
+      { allowNonZeroExit: true },
+    );
+    if (result.exitCode !== 0) return null;
+    const markerPaths = result.stdout.split(/\r?\n/).filter((line) => line.length > 0);
+    for (const [index, [, operation]] of GRAPH_OPERATION_MARKERS.entries()) {
+      const markerPath = markerPaths[index];
+      if (!markerPath) continue;
+      const exists = yield* fileSystem
+        .exists(path.resolve(cwd, markerPath))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (exists) return operation;
+    }
+    return null;
+  });
+
+  const runGraphAction: GitVcsDriver.GitVcsDriver["Service"]["runGraphAction"] = Effect.fn(
+    "runGraphAction",
+  )(function* (input) {
+    const { action, cwd } = input;
+    const remote =
+      action._tag === "pushBranch"
+        ? ((yield* readConfigValue(cwd, `branch.${action.name}.remote`)) ??
+          (yield* resolvePrimaryRemoteName(cwd).pipe(Effect.orElseSucceed(() => null))))
+        : action._tag === "pushTag"
+          ? yield* resolvePrimaryRemoteName(cwd).pipe(Effect.orElseSucceed(() => null))
+          : null;
+    const operation =
+      action._tag === "continueOperation" || action._tag === "abortOperation"
+        ? yield* readGraphOperation(cwd)
+        : null;
+    const operationName = `GitVcsDriver.runGraphAction.${action._tag}`;
+    const resolved = graphActionArgs(action, { remote, operation });
+    if ("error" in resolved) {
+      return yield* new GitCommandError({
+        ...gitCommandContext({ operation: operationName, cwd, args: [] }),
+        detail: resolved.error,
+      });
+    }
+    const usesNetwork =
+      action._tag === "fetch" ||
+      action._tag === "pushBranch" ||
+      action._tag === "pushTag" ||
+      action._tag === "deleteRemoteBranch";
+    const result = yield* executeGit(operationName, cwd, resolved.args, {
+      allowNonZeroExit: true,
+      // Continue would otherwise open an editor for the commit message and hang.
+      env: { GIT_EDITOR: "true" },
+      ...(usesNetwork ? { timeoutMs: 5 * 60_000 } : {}),
+    });
+    if (result.exitCode === 0) return;
+    const reason = classifyGitFailure(result.stderr);
+    // Conflicts print to stdout; refusals print to stderr. Keep the tail of whichever has it.
+    const output = `${result.stdout}\n${result.stderr}`
+      .split(/\r?\n/)
+      .map((line) => line.trimEnd())
+      .filter((line) => line.length > 0 && !line.startsWith("hint:"));
+    return yield* new GitCommandError({
+      ...gitCommandContext({ operation: operationName, cwd, args: resolved.args }),
+      ...(reason === null ? {} : { reason }),
+      detail:
+        fetchFailureDetail(result.stderr) ??
+        (output.slice(-6).join("\n").slice(0, 2_000) || `git ${resolved.args[0]} failed`),
+      ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+      stdoutLength: result.stdout.length,
+      stderrLength: result.stderr.length,
+    });
   });
 
   const getReviewDiffPreview = Effect.fn("getReviewDiffPreview")(function* (
@@ -7166,6 +7264,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     readRangeContext,
     getReviewBranchCommits,
     getCommitGraph,
+    runGraphAction: Effect.fnUntraced(function* (input) {
+      return yield* withListRefsInvalidation(input.cwd, runGraphAction(input));
+    }),
     getReviewDiffPreview,
     getReviewDiffFileContents,
     readConfigValue,

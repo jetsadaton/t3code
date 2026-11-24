@@ -402,6 +402,13 @@ export function createVcsEnvironmentAtoms<R, E>(
       concurrency: vcsCommandConcurrency,
       onSettled: invalidateRefs,
     }),
+    runGraphAction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:run-graph-action",
+      tag: WS_METHODS.vcsRunGraphAction,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
     init: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:init",
       tag: WS_METHODS.vcsInit,

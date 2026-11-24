@@ -80,7 +80,10 @@ describe("file save sessions in React", () => {
     getUnsavedFile.mockReturnValue(null);
     await vi.runAllTimersAsync();
 
-    expect(runAtomCommand.mock.calls.map(([, , request]) => request)).toEqual([
+    const writes = runAtomCommand.mock.calls
+      .map(([, , request]) => request)
+      .filter((request) => "contents" in request.input);
+    expect(writes).toEqual([
       {
         environmentId: target.environmentId,
         input: { cwd: "/workspace", relativePath: "README.md", contents: "draft" },

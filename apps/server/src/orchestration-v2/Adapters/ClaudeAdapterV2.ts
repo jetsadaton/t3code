@@ -819,6 +819,11 @@ export interface ClaudeAgentSdkQuerySession {
   readonly reconnectMcpServer: (
     server: string,
   ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  // ponytail: optional so the many test fakes need not stub it.
+  readonly controlMcpServer?: (input: {
+    readonly server: string;
+    readonly enabled?: boolean | undefined;
+  }) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   /** Runs an MCP tool without a model turn and returns the server's raw `CallToolResult`. */
   readonly callMcpTool: (input: {
     readonly tool: string;
@@ -2151,6 +2156,14 @@ export const layerQueryRunner: Layer.Layer<
           Effect.tryPromise({
             try: () => queryRuntime.reconnectMcpServer(server),
             catch: (cause) => queryRunnerError(cause, "reconnectMcpServer"),
+          }),
+        controlMcpServer: ({ server, enabled }) =>
+          Effect.tryPromise({
+            try: () =>
+              enabled === undefined
+                ? queryRuntime.reconnectMcpServer(server)
+                : queryRuntime.toggleMcpServer(server, enabled),
+            catch: (cause) => queryRunnerError(cause, "controlMcpServer"),
           }),
         callMcpTool: (call) =>
           Effect.tryPromise({
@@ -9102,7 +9115,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
 
         // App requests never start a CLI; they reuse the live process that ran the tool.
-        const mcpAppQuery = Effect.fn("ClaudeAdapterV2.mcpAppQuery")(function* (
+        const liveQueryFor = Effect.fn("ClaudeAdapterV2.liveQueryFor")(function* (
           providerThread: OrchestrationV2ProviderThread,
         ) {
           const liveQuery = yield* Ref.get(queryContext);
@@ -9115,6 +9128,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               driver: CLAUDE_PROVIDER,
             });
           }
+          return liveQuery;
+        });
+
+        const mcpAppQuery = Effect.fn("ClaudeAdapterV2.mcpAppQuery")(function* (
+          providerThread: OrchestrationV2ProviderThread,
+        ) {
+          const liveQuery = yield* liveQueryFor(providerThread);
           if (!claudeSupportsMcpApps(liveQuery.capabilities)) {
             return yield* new ProviderAdapter.ProviderAdapterProtocolError({
               driver: CLAUDE_PROVIDER,
@@ -15125,6 +15145,50 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ),
                 );
             }),
+          },
+          mcpServers: {
+            list: Effect.fn("ClaudeAdapterV2.listMcpServers")(function* (providerThread) {
+              const liveQuery = yield* liveQueryFor(providerThread);
+              const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterProtocolError({
+                      driver: CLAUDE_PROVIDER,
+                      detail: "Failed to read Claude MCP server status.",
+                      cause,
+                    }),
+                ),
+              );
+              return statuses.map((status) => ({
+                name: status.name,
+                status: status.status,
+                ...(status.error === undefined ? {} : { error: status.error }),
+                ...(status.scope === undefined ? {} : { scope: status.scope }),
+                toolCount: status.tools?.length ?? 0,
+              }));
+            }),
+            control: Effect.fn("ClaudeAdapterV2.controlMcpServer")(
+              function* (providerThread, input) {
+                const liveQuery = yield* liveQueryFor(providerThread);
+                const control = liveQuery.query.controlMcpServer;
+                if (control === undefined) {
+                  return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: CLAUDE_PROVIDER,
+                    detail: "This Claude process cannot reconnect MCP servers.",
+                  });
+                }
+                yield* control(input).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderAdapter.ProviderAdapterProtocolError({
+                        driver: CLAUDE_PROVIDER,
+                        detail: `Claude could not ${input.enabled === undefined ? "reconnect" : input.enabled ? "enable" : "disable"} ${input.server}: ${cause.cause instanceof Error ? cause.cause.message : String(cause.cause)}`,
+                        cause,
+                      }),
+                  ),
+                );
+              },
+            ),
           },
           stopTask: Effect.fn("ClaudeAdapterV2.stopTask")(function* ({ providerThread, taskId }) {
             const liveQuery = yield* Ref.get(queryContext);

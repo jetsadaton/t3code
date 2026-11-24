@@ -26,8 +26,9 @@ const state = vi.hoisted(() => ({
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
-  runAtomCommand: ((_registry: unknown, _command: unknown, request: unknown) =>
-    state.writeFile(request)) as never,
+  // Saves also refresh git status; only the file writes matter here.
+  runAtomCommand: ((_registry: unknown, _command: unknown, request: { input: object }) =>
+    "contents" in request.input ? state.writeFile(request) : Promise.resolve()) as never,
 }));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),

@@ -92,3 +92,65 @@ export class McpAppRequestError extends Schema.TaggedError<McpAppRequestError>()
     }
   }
 }
+
+export const McpServerConnectionStatus = Schema.Literals([
+  "connected",
+  "failed",
+  "needs-auth",
+  "pending",
+  "disabled",
+]);
+export type McpServerConnectionStatus = typeof McpServerConnectionStatus.Type;
+
+export const McpServerStatusEntry = Schema.Struct({
+  name: Schema.String,
+  status: McpServerConnectionStatus,
+  error: Schema.optional(Schema.String),
+  scope: Schema.optional(Schema.String),
+  toolCount: Schema.Number,
+});
+export type McpServerStatusEntry = typeof McpServerStatusEntry.Type;
+
+export const McpServersListInput = Schema.Struct({ threadId: ThreadId });
+export type McpServersListInput = typeof McpServersListInput.Type;
+
+export const McpServersListResult = Schema.Struct({
+  servers: Schema.Array(McpServerStatusEntry),
+});
+export type McpServersListResult = typeof McpServersListResult.Type;
+
+/** `enabled` toggles the server; without it the server reconnects. */
+export const McpServerControlInput = Schema.Struct({
+  threadId: ThreadId,
+  server: TrimmedNonEmptyString,
+  enabled: Schema.optional(Schema.Boolean),
+});
+export type McpServerControlInput = typeof McpServerControlInput.Type;
+
+export const McpServerRequestErrorReason = Schema.Literals([
+  "provider-unsupported",
+  "session-stopped",
+  "request-failed",
+]);
+export type McpServerRequestErrorReason = typeof McpServerRequestErrorReason.Type;
+
+export class McpServerRequestError extends Schema.TaggedError<McpServerRequestError>()(
+  "McpServerRequestError",
+  {
+    threadId: ThreadId,
+    reason: McpServerRequestErrorReason,
+    detail: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "provider-unsupported":
+        return "This thread's provider does not report MCP servers.";
+      case "session-stopped":
+        return "This thread has no running session. Send a message, then try again.";
+      case "request-failed":
+        return this.detail ?? "The MCP server request failed.";
+    }
+  }
+}

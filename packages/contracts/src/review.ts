@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { GitRefName, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { GitCommandError } from "./git.ts";
+import { GitCommandError, VcsGraphOperation } from "./git.ts";
 import { VcsError } from "./vcs.ts";
 
 // An object id or HEAD, never an option-looking ref, since it is passed to git as a revision.
@@ -81,6 +81,8 @@ export const ReviewCommitGraphResult = Schema.Struct({
   headSha: Schema.NullOr(Schema.String),
   uncommittedCount: Schema.Number,
   truncated: Schema.Boolean,
+  // A merge, rebase, cherry-pick, or revert stopped for conflicts and waits to continue or abort.
+  operation: Schema.optionalKey(Schema.NullOr(VcsGraphOperation)),
 });
 export type ReviewCommitGraphResult = typeof ReviewCommitGraphResult.Type;
 

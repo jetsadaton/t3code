@@ -15,6 +15,10 @@ import {
   McpAppToolInfo,
   McpAppToolInfoInput,
   McpAppUpdateModelContextInput,
+  McpServerControlInput,
+  McpServerRequestError,
+  McpServersListInput,
+  McpServersListResult,
 } from "./mcpApps.ts";
 import {
   PeerLink,
@@ -148,6 +152,7 @@ import {
 import {
   GitActionProgressEvent,
   VcsSwitchRefInput,
+  VcsRunGraphActionInput,
   VcsSwitchRefResult,
   GitCommandError,
   VcsCreateRefInput,
@@ -516,6 +521,8 @@ export const WS_METHODS = {
   mcpAppsToolInfo: "mcpApps.toolInfo",
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
+  mcpServersList: "mcpServers.list",
+  mcpServersControl: "mcpServers.control",
 
   providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
@@ -543,6 +550,7 @@ export const WS_METHODS = {
   vcsRemoveWorktree: "vcs.removeWorktree",
   vcsCreateRef: "vcs.createRef",
   vcsSwitchRef: "vcs.switchRef",
+  vcsRunGraphAction: "vcs.runGraphAction",
   vcsInit: "vcs.init",
 
   gitRunStackedAction: "git.runStackedAction",
@@ -1793,6 +1801,17 @@ const WsMcpAppsReadResourceRpc = Rpc.make(WS_METHODS.mcpAppsReadResource, {
   error: Schema.Union([McpAppRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsMcpServersListRpc = Rpc.make(WS_METHODS.mcpServersList, {
+  payload: McpServersListInput,
+  success: McpServersListResult,
+  error: Schema.Union([McpServerRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpServersControlRpc = Rpc.make(WS_METHODS.mcpServersControl, {
+  payload: McpServerControlInput,
+  error: Schema.Union([McpServerRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, {
   payload: ProviderUploadFeedbackInput,
   success: ProviderUploadFeedbackResult,
@@ -1905,6 +1924,11 @@ const WsVcsCreateRefRpc = Rpc.make(WS_METHODS.vcsCreateRef, {
 const WsVcsSwitchRefRpc = Rpc.make(WS_METHODS.vcsSwitchRef, {
   payload: VcsSwitchRefInput,
   success: VcsSwitchRefResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsVcsRunGraphActionRpc = Rpc.make(WS_METHODS.vcsRunGraphAction, {
+  payload: VcsRunGraphActionInput,
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
@@ -2646,6 +2670,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
+  WsMcpServersListRpc,
+  WsMcpServersControlRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
@@ -2664,6 +2690,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRemoveWorktreeRpc,
   WsVcsCreateRefRpc,
   WsVcsSwitchRefRpc,
+  WsVcsRunGraphActionRpc,
   WsVcsInitRpc,
   WsReviewGetBranchCommitsRpc,
   WsReviewGetCommitGraphRpc,

@@ -29,5 +29,13 @@ export function createMcpAppEnvironmentAtoms<R, E>(
       label: "environment-command:mcp-apps:update-model-context",
       tag: WS_METHODS.mcpAppsUpdateModelContext,
     }),
+    listServersQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mcp-servers:list",
+      tag: WS_METHODS.mcpServersList,
+    }),
+    controlServer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mcp-servers:control",
+      tag: WS_METHODS.mcpServersControl,
+    }),
   };
 }

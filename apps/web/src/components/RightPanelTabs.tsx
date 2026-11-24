@@ -166,6 +166,7 @@ export interface RightPanelTabsProps {
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
+  gitGraphAvailable?: boolean;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
@@ -354,6 +355,7 @@ function RightPanelEmptyState(props: {
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
+  gitGraphAvailable?: boolean;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
@@ -401,11 +403,11 @@ function RightPanelEmptyState(props: {
     ...(props.onAddGitGraph
       ? [
           {
-            label: "Git graph",
+            label: msg("Git graph"),
             icon: GitGraph,
             shortcut: "G",
-            available: props.diffAvailable,
-            disabledReason: SURFACE_UNAVAILABLE_HINTS.diff,
+            available: props.gitGraphAvailable ?? false,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
             onClick: props.onAddGitGraph,
           },
         ]
@@ -1260,11 +1262,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     ...(props.onAddGitGraph
       ? [
           {
-            label: "Git graph",
+            label: msg("Git graph"),
             icon: GitGraph,
             shortcut: "G",
-            available: props.diffAvailable,
-            disabledReason: SURFACE_DISABLED_REASONS.diff,
+            available: props.gitGraphAvailable ?? false,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
             onClick: props.onAddGitGraph,
           },
         ]
@@ -1735,6 +1737,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
+            gitGraphAvailable={props.gitGraphAvailable ?? false}
             filesAvailable={props.filesAvailable}
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
